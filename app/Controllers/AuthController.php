@@ -37,7 +37,20 @@ class AuthController extends BaseController
 
     public function logout()
     {
-        session()->destroy();
+        $session = session();
+
+        // (opsional) hapus cookie "remember me" kalau dipakai
+        helper('cookie');
+        delete_cookie('remember_token');
+
+        // Unset semua key terkait login
+        $session->remove(['user_id', 'user_name', 'role', 'logged_in']);
+
+        // Pesan flash + anti session fixation
+        $session->setFlashdata('success', 'Anda sudah logout.');
+        $session->regenerate(true);
+
+        // Arahkan ke halaman login (ubah path sesuai app Anda)
         return redirect()->to('/login');
     }
 }

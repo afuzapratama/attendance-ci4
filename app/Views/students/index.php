@@ -1,56 +1,104 @@
-<?= $this->extend('layout') ?>
-<?= $this->section('content') ?>
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h1 class="h4 mb-0">Siswa</h1>
-  <div>
-    <a class="btn btn-outline-secondary me-2" href="/students/export<?= $selectedClassId ? '?class_id='.$selectedClassId : '' ?>">Export CSV</a>
-    <a class="btn btn-primary" href="/students/create">Tambah Siswa</a>
-  </div>
-</div>
+<?php $this->extend('layout'); ?>
+<?php $this->section('content'); ?>
+
 
 <div class="card mb-3">
   <div class="card-body">
-    <form method="post" enctype="multipart/form-data" action="/students/import">
-      <?= csrf_field() ?>
-      <div class="row g-2 align-items-center">
-        <div class="col-auto"><strong>Import CSV:</strong></div>
-        <div class="col"><input class="form-control" type="file" name="csv" accept=".csv" required></div>
-        <div class="col-auto"><button class="btn btn-success">Import</button></div>
+    <div class="row g-3 align-items-end">
+      <div class="col-md-4">
+        <label class="form-label">Pilih Kelas untuk menampilkan data siswa</label>
+        <select id="classSelect" class="form-select">
+        <option value="">- pilih kelas -</option>
+        <?php foreach ($classes as $c): ?>
+          <option value="<?= $c['id'] ?>" <?= ($classId ?? null)==$c['id']?'selected':'' ?>>
+            <?= esc($c['name']) ?> (<?= esc($c['code']) ?>)
+          </option>
+        <?php endforeach; ?>
+      </select>
       </div>
-      <small class="text-muted d-block mt-2">Kolom: <code>name, nis, class_code</code> (utama) atau <code>class_id</code>. Nama otomatis HURUF BESAR.</small>
+
+      <div class="col-md-2">
+        <label class="form-label d-block">&nbsp;</label>
+        <a id="exportBtn" href="/students/export<?= ($classId?'?class_id='.$classId:'') ?>" class="btn btn-outline-secondary w-100">Export CSV</a>
+      </div>
+
+      <div class="col-md-3">
+        <label class="form-label">Import CSV (format: name,nis,class_code)</label>
+        <form id="importForm" enctype="multipart/form-data">
+          <?= csrf_field() ?>
+          <input type="file" name="csv" class="form-control">
+        </form>
+      </div>
+
+      <div class="col-md-3">
+        <label class="form-label d-block">&nbsp;</label>
+        <button id="uploadBtn" class="btn btn-primary w-100">Upload</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="mb-3">
+  <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#studentModal">Tambah Siswa</button>
+</div>
+
+<div class="card">
+  <div class="card-body">
+    <div class="table-responsive">
+      <table class="table table-sm table-striped align-middle">
+      <thead>
+        <tr>
+          <th style="width:40px">#</th>
+          <th>Nama</th>
+          <th style="width:160px">NIS</th>
+          <th style="width:160px">Kelas</th>
+          <th style="width:160px">Kode</th>
+          <th style="width:140px">Aksi</th>
+        </tr>
+      </thead>
+        <tbody id="studentRows">
+          <?= view('students/_rows_compact', ['students'=>$students]) ?>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Modal tambah siswa -->
+<div class="modal fade" id="studentModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <form id="studentForm" class="modal-content" action="/students/store" method="post">
+      <div class="modal-header">
+        <h5 class="modal-title">Tambah Siswa</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <input type="hidden" name="id" id="student_id">
+      <div class="modal-body">
+        <?= csrf_field() ?>
+        <div class="mb-3">
+          <label class="form-label">Nama</label>
+          <input type="text" name="name" class="form-control" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">NIS</label>
+          <input type="text" name="nis" class="form-control">
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Kelas</label>
+          <select name="class_id" class="form-select" required>
+            <option value="">- pilih kelas -</option>
+            <?php foreach ($classes as $c): ?>
+              <option value="<?= $c['id'] ?>"><?= esc($c['name']) ?> (<?= esc($c['code']) ?>)</option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="studentSaveBtn" type="button" class="btn btn-primary">Simpan</button>
+      </div>
     </form>
   </div>
 </div>
 
-<div class="card mb-4"><div class="card-body">
-  <form method="get" action="/students" class="row g-2">
-    <div class="col-md-4">
-      <label class="form-label">Silakan pilih kelas untuk menampilkan siswa</label>
-      <select class="form-select" name="class_id" onchange="this.form.submit()" required>
-        <option value="">- pilih kelas -</option>
-        <?php foreach ($classes as $c): ?>
-          <option value="<?= $c['id'] ?>" <?= $selectedClassId==$c['id']?'selected':'' ?>><?= esc($c['name']) ?> (<?= esc($c['code']) ?>)</option>
-        <?php endforeach; ?>
-      </select>
-    </div>
-  </form>
-</div></div>
-
-<?php if (!$selectedClassId): ?>
-  <div class="alert alert-info">Pilih kelas untuk melihat daftar siswa.</div>
-<?php else: ?>
-<table class="table table-striped">
-  <thead><tr><th>#</th><th>Nama</th><th>NIS</th><th>Kelas</th><th>Kode</th><th>Aksi</th></tr></thead>
-  <tbody>
-  <?php foreach ($students as $i => $s): ?>
-    <tr>
-      <td><?= $i+1 ?></td><td><?= esc($s['name']) ?></td><td><?= esc($s['nis']) ?></td>
-      <td><?= esc($s['class_name']) ?></td><td><code><?= esc($s['class_code']) ?></code></td>
-      <td><a class="btn btn-sm btn-warning" href="/students/<?= $s['id'] ?>/edit">Edit</a>
-          <a class="btn btn-sm btn-danger" href="/students/<?= $s['id'] ?>/delete" onclick="return confirm('Hapus?')">Hapus</a></td>
-    </tr>
-  <?php endforeach; ?>
-  </tbody>
-</table>
-<?php endif; ?>
-<?= $this->endSection() ?>
+<script src="/assets/js/students.js"></script>
+<?php $this->endSection(); ?>

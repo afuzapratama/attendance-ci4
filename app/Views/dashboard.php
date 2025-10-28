@@ -1,6 +1,6 @@
 <?= $this->extend('layout') ?>
 <?= $this->section('content') ?>
-<div class="p-3 bg-light rounded border mb-3">
+<div class="p-3 bg-white rounded border mb-3">
   <h1 class="h5 mb-1">Dashboard (<?= esc($start) ?> s/d <?= esc($end) ?>)</h1>
   <div class="row g-3 mt-1">
     <div class="col-md-3"><div class="p-3 bg-white border rounded"><div class="text-muted">Hadir</div><div class="h4 mb-0"><?= (int)$sum['H'] ?></div></div></div>

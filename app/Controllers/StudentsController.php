@@ -1,215 +1,219 @@
 <?php
-namespace App\Controllers;
-use App\Models\StudentModel;
-use App\Models\ClassModel;
-use CodeIgniter\HTTP\ResponseInterface;
 
-class StudentsController extends BaseController
+namespace App\Controllers;
+
+use CodeIgniter\Controller;
+use App\Libraries\YearService;
+
+class StudentsController extends Controller
 {
+
+    protected function jsonOk(array $extra = []) {
+        return $this->response->setJSON(array_merge(['ok'=>true], $extra));
+    }
+    protected function jsonBad(string $msg, array $extra = []) {
+        return $this->response->setStatusCode(422)->setJSON(array_merge(['ok'=>false,'message'=>$msg], $extra));
+    }
+
     public function index()
     {
-        $studentModel = new StudentModel();
-        $classModel = new ClassModel();
-        $selectedClassId = (int) ($this->request->getGet('class_id') ?? 0);
-        $data['classes'] = $classModel->orderBy('name', 'asc')->findAll();
-        $data['selectedClassId'] = $selectedClassId;
+        $db = db_connect();
 
-        $builder = $studentModel
-            ->select('students.*, classes.name as class_name, classes.code as class_code')
-            ->join('classes', 'classes.id = students.class_id', 'left')
-            ->orderBy('students.name','asc');
+        // --- Tahun ajaran (dropdown)
+        $years = $db->table('academic_years')
+            ->select('id,name,start_date,end_date,is_active')
+            ->orderBy('start_date','DESC')
+            ->get()->getResultArray();
 
-        if ($selectedClassId > 0) {
-            $builder->where('students.class_id', $selectedClassId);
-            $data['students'] = $builder->findAll();
-        } else {
-            $data['students'] = [];
+        $activeYearId = YearService::currentId(); // bisa null
+        $yearId = (int) ($this->request->getGet('year_id') ?? 0);
+        if (!$yearId && $activeYearId) {
+            $yearId = (int) $activeYearId;
         }
-        return view('students/index', $data);
-    }
 
-    public function exportCsv()
-    {
-        $studentModel = new StudentModel();
-        $classId = (int) ($this->request->getGet('class_id') ?? 0);
-        $builder = $studentModel->select('name, nis, class_id')->orderBy('name','asc');
-        if ($classId > 0) $builder->where('class_id', $classId);
-        $students = $builder->findAll();
-
-        $csv = "name,nis,class_id,class_code\n";
-        foreach ($students as $s) {
-            $csv .= "{$s['name']},{$s['nis']},{$s['class_id']},"."\n";
+        // --- Kelas (filter by year kalau ada)
+        $classesQ = $db->table('classes')->select('id,name,code')->orderBy('name','ASC');
+        if ($yearId) {
+            $classesQ->where('academic_year_id', $yearId);
         }
-        return $this->response->setStatusCode(ResponseInterface::HTTP_OK)
-            ->setHeader('Content-Type','text/csv')
-            ->setHeader('Content-Disposition','attachment; filename="students.csv"')
-            ->setBody($csv);
-    }
+        $classes = $classesQ->get()->getResultArray();
 
-    public function create()
-    {
-        $classModel = new ClassModel();
-        $data['classes'] = $classModel->orderBy('name','asc')->findAll();
-        return view('students/create', $data);
+        // NEW: kalau hasilnya kosong tapi user memang punya data lama, fallback tanpa filter
+        if (!$classes && $yearId) {
+            $classes = $db->table('classes')
+                ->select('id,name,code')->orderBy('name','ASC')
+                ->get()->getResultArray();
+        }
+
+        // --- siswa (opsional per kelas)
+        $classId  = (int) ($this->request->getGet('class_id') ?? 0);
+        $students = [];
+        if ($classId) {
+            $students = $db->table('students s')
+               ->select('s.id,s.name,s.nis,s.class_id,c.name as class_name,c.code as class_code')
+                ->join('classes c','c.id = s.class_id','left')
+                ->where('s.class_id', $classId)
+                ->orderBy('s.name','ASC')
+                ->get()->getResultArray();
+        }
+
+        // partial untuk replace tbody via fetch
+        if ($this->request->isAJAX() || $this->request->getGet('partial')) {
+            return view('students/_rows_compact', ['students' => $students]);
+        }
+
+        return view('students/index', [
+            'years'    => $years,
+            'yearId'   => $yearId,
+            'classes'  => $classes,
+            'classId'  => $classId,
+            'students' => $students,
+            'title' => "Siswa"
+        ]);
     }
 
     public function store()
     {
-        $upper = fn($s)=> (function_exists('mb_strtoupper') ? mb_strtoupper($s, 'UTF-8') : strtoupper($s));
-        $model = new StudentModel();
-        $model->insert([
-            'name' => $upper($this->request->getPost('name')),
-            'nis'  => $this->request->getPost('nis'),
-            'class_id' => $this->request->getPost('class_id'),
-        ]);
-        return redirect()->to('/students?class_id='.$this->request->getPost('class_id'))->with('success','Student created');
-    }
+        $db  = db_connect();
+        $req = $this->request;
 
-    public function edit($id)
-    {
-        $studentModel = new StudentModel();
-        $classModel = new ClassModel();
-        $data['student'] = $studentModel->find($id);
-        $data['classes'] = $classModel->orderBy('name','asc')->findAll();
-        return view('students/edit', $data);
+        $name    = trim((string)$req->getPost('name'));
+        $nis     = trim((string)$req->getPost('nis'));
+        $classId = (int)$req->getPost('class_id');
+
+        if ($name === '' || !$classId) {
+            $msg = 'Nama dan Kelas wajib.';
+            return $req->isAJAX() ? $this->jsonBad($msg) : redirect()->back()->with('error',$msg);
+        }
+
+        $yearId = YearService::currentId();
+        $db->table('students')->insert([
+        'name' => $name,
+        'nis'  => $nis,
+        'class_id' => $classId,
+        'academic_year_id' => $yearId,
+        'created_at' => date('Y-m-d H:i:s'),
+        ]);
+        $id = (int)$db->insertID();
+
+        if ($req->isAJAX()) return $this->jsonOk(['id'=>$id]);
+
+        return redirect()->to('/students?class_id='.$classId)->with('success','Siswa ditambahkan.');
     }
 
     public function update($id)
     {
-        $upper = fn($s)=> (function_exists('mb_strtoupper') ? mb_strtoupper($s, 'UTF-8') : strtoupper($s));
-        $model = new StudentModel();
-        $model->update($id, [
-            'name' => $upper($this->request->getPost('name')),
-            'nis'  => $this->request->getPost('nis'),
-            'class_id' => $this->request->getPost('class_id'),
+        $db  = db_connect();
+        $req = $this->request;
+
+        $id      = (int)$id;
+        $name    = trim((string)$req->getPost('name'));
+        $nis     = trim((string)$req->getPost('nis'));
+        $classId = (int)$req->getPost('class_id');
+
+        if ($id<=0 || $name==='' || !$classId) {
+            $msg = 'ID/Nama/Kelas tidak valid.';
+            return $req->isAJAX() ? $this->jsonBad($msg) : redirect()->back()->with('error',$msg);
+        }
+
+        $db->table('students')->where('id',$id)->update([
+            'name'     => $name,
+            'nis'      => $nis ?: null,
+            'class_id' => $classId,
+            'updated_at' => date('Y-m-d H:i:s'),
         ]);
-        return redirect()->to('/students?class_id='.$this->request->getPost('class_id'))->with('success','Student updated');
+
+        if ($req->isAJAX()) return $this->jsonOk();
+
+        return redirect()->to('/students?class_id='.$classId)->with('success','Siswa diperbarui.');
     }
 
     public function delete($id)
     {
-        $model = new StudentModel();
-        $student = $model->find($id);
-        $model->delete($id);
-        $backClass = $student['class_id'] ?? 0;
-        return redirect()->to('/students?class_id='.$backClass)->with('success','Student deleted');
-    }
+        $db  = db_connect();
+        $req = $this->request;
+        $id  = (int)$id;
 
-public function importCsv()
-{
-    $file = $this->request->getFile('csv');
-    if (!$file || !$file->isValid()) {
-        return redirect()->back()->with('error', 'Invalid CSV');
-    }
-
-    $classModel = new \App\Models\ClassModel();
-    $model      = new \App\Models\StudentModel();
-    $upper      = fn($s) => (function_exists('mb_strtoupper') ? mb_strtoupper($s, 'UTF-8') : strtoupper($s));
-
-    $tmp = $file->getTempName();
-
-    // --- Delimiter detection (',', ';', tab)
-    $sample = file_get_contents($tmp, false, null, 0, 2048);
-    $delimiter = ',';
-    $counts = [',' => substr_count($sample, ','), ';' => substr_count($sample, ';'), "\t" => substr_count($sample, "\t")];
-    arsort($counts);
-    $delimiter = key($counts);
-
-    $fp = fopen($tmp, 'r');
-
-    // --- Strip UTF-8 BOM jika ada
-    $bom = fread($fp, 3);
-    if ($bom !== "\xEF\xBB\xBF") {
-        fseek($fp, 0);
-    }
-
-    $first = fgetcsv($fp, 0, $delimiter);
-    if ($first === false) {
-        return redirect()->back()->with('error', 'CSV kosong');
-    }
-
-    // Cek apakah baris pertama adalah header
-    $looksHeader = false;
-    foreach ($first as $col) {
-        $key = strtolower(trim($col));
-        if (in_array($key, ['name','nama','nis','class_code','class_id'])) {
-            $looksHeader = true; break;
-        }
-    }
-
-    $map = [];
-    $rows = [];
-
-    if ($looksHeader) {
-        // pakai header
-        foreach ($first as $i => $col) {
-            $map[strtolower(trim($col))] = $i;
-        }
-    } else {
-        // tanpa header -> asumsikan urutan dasar
-        $map['name'] = 0;
-        $map['nis']  = (count($first) > 1) ? 1 : null;
-        // sisanya nanti kita deteksi per-baris (bisa di kolom ke-3/4 dst)
-        $rows[] = $first; // baris pertama dianggap data
-    }
-
-    // kumpulkan sisa baris
-    while (($row = fgetcsv($fp, 0, $delimiter)) !== false) {
-        // skip baris kosong
-        if (count(array_filter($row, fn($x) => trim((string)$x) !== '')) === 0) continue;
-        $rows[] = $row;
-    }
-    fclose($fp);
-
-    $imported = 0;
-    $lastCid  = 0;
-
-    foreach ($rows as $row) {
-            $name = isset($map['name']) && $map['name'] !== null ? ($row[$map['name']] ?? '') : '';
-            $nis  = isset($map['nis'])  && $map['nis']  !== null ? ($row[$map['nis']]  ?? '') : '';
-
-            // Ambil class_code / class_id
-            $classCode = '';
-            $classId   = '';
-
-            if (isset($map['class_code'])) {
-                $classCode = trim((string)($row[$map['class_code']] ?? ''));
-            } elseif (isset($map['class_id'])) {
-                $classId = trim((string)($row[$map['class_id']] ?? ''));
-            } else {
-                // Tanpa header: cari kolom terakhir yang berisi dari index >=2
-                for ($i = count($row) - 1; $i >= 2; $i--) {
-                    $val = trim((string)$row[$i]);
-                    if ($val !== '' && $val !== '-') { // abaikan placeholder '-'
-                        if (ctype_digit($val)) $classId = $val; else $classCode = $val;
-                        break;
-                    }
-                }
-            }
-
-            // Resolve class_id dari code/id
-            $cid = null;
-            if ($classCode !== '') {
-                $cls = $classModel->where('code', $classCode)->first();
-                if ($cls) $cid = (int)$cls['id'];
-            }
-            if (!$cid && $classId !== '') {
-                $cid = (int)$classId;
-            }
-
-            if ($name !== '' && $cid) {
-                $model->insert([
-                    'name'     => $upper($name),
-                    'nis'      => $nis,
-                    'class_id' => $cid,
-                ]);
-                $imported++;
-                $lastCid = $cid;
-            }
+        if ($id<=0) {
+            $msg = 'ID tidak valid.';
+            return $req->isAJAX() ? $this->jsonBad($msg) : redirect()->back()->with('error',$msg);
         }
 
-        return redirect()->to('/students?class_id=' . ($lastCid ?: 0))
-            ->with('success', "Imported {$imported} students");
+        // optional: ambil class_id agar bisa redirect kembali ke kelas yang sama
+        $stu = $db->table('students')->select('class_id')->where('id',$id)->get()->getRowArray();
+        $db->table('students')->where('id',$id)->delete();
+
+        if ($req->isAJAX()) return $this->jsonOk();
+
+        $q = $stu && $stu['class_id'] ? '?class_id='.$stu['class_id'] : '';
+        return redirect()->to('/students'.$q)->with('success','Siswa dihapus.');
     }
 
+
+    public function exportCsv()
+    {
+        $classId = (int) $this->request->getGet('class_id');
+        if (!$classId) return $this->response->setStatusCode(400)->setBody('class_id required');
+
+        $db = db_connect();
+        $rows = $db->table('students s')
+            ->select('s.name,s.nis,c.code as class_code')
+            ->join('classes c', 'c.id = s.class_id', 'left')
+            ->where('s.class_id', $classId)
+            ->orderBy('s.name', 'ASC')
+            ->get()->getResultArray();
+
+        $csv  = "name,nis,class_code\n";
+        foreach ($rows as $r) {
+            $csv .= sprintf(
+                "\"%s\",\"%s\",\"%s\"\n",
+                str_replace('"', '""', $r['name']),
+                str_replace('"', '""', $r['nis']),
+                str_replace('"', '""', $r['class_code'])
+            );
+        }
+
+        return $this->response
+            ->setHeader('Content-Type', 'text/csv')
+            ->setHeader('Content-Disposition', 'attachment; filename="students.csv"')
+            ->setBody($csv);
+    }
+
+    public function importCsv()
+    {
+        $file = $this->request->getFile('csv');
+        if (!$file || !$file->isValid()) {
+            return $this->response->setJSON(['ok' => false, 'msg' => 'File CSV tidak valid']);
+        }
+
+        $db = db_connect();
+        $fh = fopen($file->getTempName(), 'r');
+        $n  = 0;
+
+        while (($line = fgetcsv($fh)) !== false) {
+            if (count($line) < 3) continue;
+            [$name, $nis, $classCode] = $line;
+            $name = trim($name);
+            $nis  = trim($nis);
+            $classCode = trim($classCode);
+
+            if ($name === '' || $classCode === '') continue;
+
+            $class = $db->table('classes')->select('id')->where('code', $classCode)->get()->getRowArray();
+            if (!$class) continue;
+
+            $yearId = YearService::currentId();
+            $db->table('students')->insert([
+                'name'     => mb_strtoupper($name, 'UTF-8'),
+                'nis'      => $nis,
+                'class_id' => (int)$class['id'],
+                'academic_year_id' => $yearId,
+                'created_at' => date('Y-m-d H:i:s'),
+            ]);
+            $n++;
+        }
+        fclose($fh);
+
+        return $this->response->setJSON(['ok' => true, 'count' => $n]);
+    }
 }

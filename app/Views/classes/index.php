@@ -1,77 +1,62 @@
-<?= $this->extend('layout') ?>
-<?= $this->section('content') ?>
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h1 class="h4 mb-0">Kelas</h1>
+<?php $this->extend('layout'); ?>
+<?php $this->section('content'); ?>
+
+<div class="mb-3">
   <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#classModal">Tambah Kelas</button>
 </div>
 
-<table class="table table-striped">
-  <thead><tr><th>#</th><th>Kode</th><th>Nama Kelas</th><th>Aksi</th></tr></thead>
-  <tbody>
-    <?php foreach ($classes as $i => $c): ?>
-    <tr data-id="<?= $c['id'] ?>" data-name="<?= esc($c['name']) ?>" data-code="<?= esc($c['code'] ?? '') ?>">
-      <td><?= $i+1 ?></td>
-      <td><code class="cls-code"><?= esc($c['code'] ?? '') ?></code></td>
-      <td class="cls-name"><?= esc($c['name']) ?></td>
-      <td>
-        <button class="btn btn-sm btn-warning btn-edit">Edit</button>
-        <a class="btn btn-sm btn-danger" href="/classes/<?= $c['id'] ?>/delete" onclick="return confirm('Hapus?')">Hapus</a>
-      </td>
-    </tr>
-    <?php endforeach; ?>
-  </tbody>
-</table>
+<div class="card">
+  <div class="card-body">
+    <div class="table-responsive">
+      <table class="table table-sm table-striped align-middle">
+        <thead>
+          <tr>
+            <th style="width:30px">#</th>
+            <th>Nama</th>
+            <th style="width:80px">Kode</th>
+            <th style="width:150px">Aksi</th>
+          </tr>
+        </thead>
 
+        <tbody id="classRows">
+          <?= view('classes/_rows_compact', ['classes'=>$classes]) ?>
+        </tbody>
+
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Modal re-usable -->
 <div class="modal fade" id="classModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog">
-    <form class="modal-content" id="classForm">
-      <?= csrf_field() ?>
+    <form id="classForm" class="modal-content" action="/classes/ajax-store" method="post">
       <div class="modal-header">
-        <h5 class="modal-title">Tambah Kelas</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        <h5 class="modal-title" id="classModalTitle">Tambah Kelas</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
+        <?= csrf_field() ?>
+        <input type="hidden" name="id" id="class_id">
         <div class="mb-3">
-          <label class="form-label">Nama Kelas</label>
-          <input name="name" class="form-control" required>
+          <label class="form-label">Nama</label>
+          <input type="text" class="form-control" name="name" id="class_name" required>
+          <small class="text-muted">Akan disimpan sebagai HURUF BESAR.</small>
         </div>
         <div class="mb-3">
-          <label class="form-label">Kode (kosongkan untuk otomatis)</label>
-          <input name="code" class="form-control" placeholder="mis. XI-TKJ-1">
+          <label class="form-label">Kode (opsional)</label>
+          <input type="text" class="form-control" name="code" id="class_code" placeholder="contoh: XI-TKJ-1">
+          <small class="text-muted">Kosongkan untuk auto-generate.</small>
         </div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-secondary" type="button" data-bs-dismiss="modal">Batal</button>
-        <button class="btn btn-primary" type="submit">Simpan</button>
+        <button id="classSaveBtn" type="button" class="btn btn-primary">Simpan</button>
       </div>
     </form>
   </div>
 </div>
 
-<script>
-let editId = null;
-const form = document.getElementById('classForm');
-const modal = document.getElementById('classModal');
-modal.addEventListener('hidden.bs.modal', () => { form.reset(); editId = null; modal.querySelector('.modal-title').innerText='Tambah Kelas'; });
+<!-- JS halaman ini -->
+<script src="/assets/js/classes.js"></script>
 
-document.querySelectorAll('.btn-edit').forEach(btn => {
-  btn.addEventListener('click', e => {
-    const tr = e.target.closest('tr');
-    editId = tr.dataset.id;
-    modal.querySelector('.modal-title').innerText='Edit Kelas';
-    form.name.value = tr.querySelector('.cls-name').textContent.trim();
-    form.code.value = tr.querySelector('.cls-code').textContent.trim();
-    new bootstrap.Modal(modal).show();
-  });
-});
-
-form.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const fd = new FormData(form);
-  const url = editId ? `/classes/${editId}/ajax-update` : '/classes/ajax-store';
-  const res = await fetch(url, { method: 'POST', body: fd, headers: {'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content} });
-  if (res.ok) location.reload();
-  else alert('Gagal menyimpan kelas');
-});
-</script>
-<?= $this->endSection() ?>
+<?php $this->endSection(); ?>
