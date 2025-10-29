@@ -2,12 +2,11 @@
 <?php $this->section('content'); ?>
 
 
-<div class="mb-3">
-  <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#subjectModal">Tambah Mapel</button>
-</div>
-
 <div class="card">
   <div class="card-body">
+    <div class="mb-3">
+      <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#subjectModal">Tambah Mapel</button>
+    </div>
     <div class="table-responsive">
       <table class="table table-sm table-striped align-middle">
         <thead>
@@ -19,7 +18,7 @@
           </tr>
         </thead>
         <tbody id="subjectRows">
-          <?= view('subjects/_rows_compact', ['rows'=>$subjects]) ?>
+          <?= view('subjects/_rows_compact', ['rows' => $subjects]) ?>
         </tbody>
       </table>
     </div>

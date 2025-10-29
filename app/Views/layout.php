@@ -173,7 +173,7 @@
 
     <nav class="navbar navbar-expand navbar-light bg-white p-3 topbar">
       <div class="container-fluid">
-        <span class="navbar-brand h5 mb-0"><?= $title ?></span>
+        <span class="navbar-brand h5 mb-0 text-uppercase"><?= $title ?></span>
         <button class="btn btn-light" type="button" data-bs-toggle="offcanvas" data-bs-target="#userOffcanvas" aria-controls="userOffcanvas">
           <i class="bi bi-list fs-5"></i>
         </button>

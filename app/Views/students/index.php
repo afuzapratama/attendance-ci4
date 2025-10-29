@@ -38,12 +38,12 @@
   </div>
 </div>
 
+<div class="card">
+  <div class="card-body">
+    
 <div class="mb-3">
   <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#studentModal">Tambah Siswa</button>
 </div>
-
-<div class="card">
-  <div class="card-body">
     <div class="table-responsive">
       <table class="table table-sm table-striped align-middle">
       <thead>
